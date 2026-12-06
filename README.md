@@ -15,7 +15,7 @@
 
 A self-hosted video client for your YouTube subscriptions, Crunchyroll watchlist, and movies and TV from your own or shared Plex servers. Browse Channels, Shows and Movies, search across services, and keep watch history and playback settings together without a recommendation feed.
 
-Use the web app in a browser or connect the [desktop app](apps/desktop/README.md) to the same Fanoos server. The desktop app also saves YouTube videos for offline playback, including captions, descriptions, chapters and SponsorBlock segments.
+Use the web app in a browser, or connect the [desktop app](apps/desktop/README.md) or the [Android app](apps/android/README.md) to the same Fanoos server. The desktop app also saves YouTube videos for offline playback, including captions, descriptions, chapters and SponsorBlock segments.
 
 ## Screenshots
 
@@ -70,6 +70,14 @@ Downloads is available online and offline. It saves individual YouTube videos, s
 
 Local packaging, production Widevine/EVS setup and validation commands are documented in [apps/desktop/README.md](apps/desktop/README.md). Production Crunchyroll streaming on macOS and Windows requires EVS signing in addition to OS signing. The GitHub release workflow currently publishes container images; it does not publish desktop installers or configure automatic desktop updates.
 
+## Android app
+
+The [Android app](apps/android/README.md) is a native client (Kotlin, Jetpack Compose with Material 3 Expressive, Media3) for Android 9 and newer. Like the desktop app, it connects to an existing Fanoos server and shares its accounts, Watch later, history and settings. Build it with Gradle:
+
+```sh
+cd apps/android && ./gradlew :app:installDebug
+```
+
 ## Browsing and playback
 
 - **Channels:** followed YouTube channels. **Shows:** Crunchyroll watchlists and Plex TV libraries. **Movies:** Plex movie libraries, including libraries shared with your account.
@@ -109,6 +117,7 @@ Actions → **Release** → Run workflow, and pick **patch**, **minor** or **maj
 npm workspaces:
 
 - `apps/desktop`: the Electron client, native download queue, local media serving and EVS packaging hooks; see its [README](apps/desktop/README.md).
+- `apps/android`: the native Android client (Compose, Media3); see its [README](apps/android/README.md).
 - `apps/web`: the React app (Vite, Tailwind v4, shadcn kit components in `src/components/ui/`).
 - `apps/server`: **Fanoos core** (Hono on Node 24+, runs TypeScript directly; SQLite via `node:sqlite`). Accounts and sessions, the linked-account registry, app data, merging across backends, and a proxy to backends' public routes (`/api/b/<slug>/public/…`).
 - `services/youtube`, `services/crunchyroll`, `services/plex`: **backends**, one process each, each with its own database for credentials.
