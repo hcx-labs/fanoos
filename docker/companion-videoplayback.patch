@@ -113,10 +113,19 @@ index e2272cd..7ec75e6 100644
              "ANDROID_VR",
              "MWEB",
 diff --git a/src/lib/jobs/potoken.ts b/src/lib/jobs/potoken.ts
-index 8d8fa7d..11c2007 100644
+index 8d8fa7d..b8b20ee 100644
 --- a/src/lib/jobs/potoken.ts
 +++ b/src/lib/jobs/potoken.ts
-@@ -210,11 +210,18 @@ async function checkToken({
+@@ -16,7 +16,7 @@ if (Deno.env.get("GET_FETCH_CLIENT_LOCATION")) {
+         ) as string;
+     }
+ }
+-const { getFetchClient } = await import(getFetchClientLocation);
++const { getFetchClient, TIZEN_TV } = await import(getFetchClientLocation);
+ 
+ import { InputMessage, OutputMessageSchema } from "./worker.ts";
+ import { PLAYER_ID } from "../../constants.ts";
+@@ -210,11 +210,29 @@ async function checkToken({
                      continue;
                  }
  
@@ -125,10 +134,21 @@ index 8d8fa7d..11c2007 100644
 +                // the start of a stream even when it rejects the PO token.
 +                const clen = Number(validFormat.content_length ?? 0);
 +                const offset = Math.max(0, Math.min(clen - 1, 2_000_000));
++                // Streams of the Tizen TV identity are refused (403) without
++                // its user agent, as in videoPlaybackProxy.ts.
++                const headers: Record<string, string> = {
++                    range: `bytes=${offset}-${offset}`,
++                };
++                if (
++                    /[?&]c=TVHTML5(&|$)/.test(validFormat.url ?? "") &&
++                    !config.youtube_session.oauth_enabled
++                ) {
++                    headers["user-agent"] = TIZEN_TV.userAgent;
++                }
                  const result = await fetchImpl(validFormat?.url, {
 -                    method: "HEAD",
 +                    method: "GET",
-+                    headers: { range: `bytes=${offset}-${offset}` },
++                    headers,
                  });
 +                await result.body?.cancel();
  
