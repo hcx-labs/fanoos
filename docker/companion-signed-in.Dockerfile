@@ -2,7 +2,7 @@
 # vendor/invidious-companion plus companion-signed-in.patch, which keeps the Google sign-in across
 # restarts and shares the pending google.com/device code with the YouTube backend (shown in
 # Settings). The anonymous companion stays on the upstream image.
-FROM denoland/deno:bin-2.9.2 AS deno-bin
+FROM denoland/deno:bin-2.9.8 AS deno-bin
 
 FROM debian:13-slim AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends patch && rm -rf /var/lib/apt/lists/*
