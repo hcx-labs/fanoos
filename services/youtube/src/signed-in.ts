@@ -31,7 +31,17 @@ let state: SignedInState = { status: "off" };
 let child: ChildProcess | null = null;
 
 export const signedInState = async (): Promise<SignedInState> => (external ? externalState() : state);
-export const signedInReady = () => state.status === "ready";
+
+/**
+ * Whether the signed-in instance can stream right now. In a container it runs as its own service
+ * and this backend only learns it's up by asking, so ask here: otherwise, until someone opened
+ * its settings page after a restart, playback silently skipped it.
+ */
+export async function signedInAvailable(): Promise<boolean> {
+  if (state.status === "ready") return true;
+  if (external) return (await externalState()).status === "ready";
+  return false;
+}
 
 /** A completed sign-in leaves YouTube.js OAuth credentials in the cache folder. */
 const hasSavedSession = () =>
