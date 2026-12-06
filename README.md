@@ -80,7 +80,7 @@ Local packaging, production Widevine/EVS setup and validation commands are docum
 
 ## Docker
 
-The release workflow builds four application images for `linux/amd64` and `linux/arm64`: `ghcr.io/hcx-labs/fanoos-core` (which also serves the web app), `fanoos-youtube`, `fanoos-crunchyroll` and `fanoos-plex`, plus `fanoos-companion-signed-in` for optional signed-in YouTube playback. To run the application services with the streaming companion and Redis:
+The release workflow builds four application images for `linux/amd64` and `linux/arm64`: `ghcr.io/hcx-labs/fanoos-core` (which also serves the web app), `fanoos-youtube`, `fanoos-crunchyroll` and `fanoos-plex`, plus `fanoos-companion` (the streaming companion: upstream Invidious companion with a playback fix, see `docker/companion.Dockerfile`) and `fanoos-companion-signed-in` for optional signed-in YouTube playback. To run the application services with the streaming companion and Redis:
 
 ```sh
 cp compose.env.example .env   # fill in BACKEND_TOKEN, COMPANION_SECRET, Google OAuth…

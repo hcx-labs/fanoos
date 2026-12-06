@@ -1,7 +1,7 @@
 # The signed-in Invidious companion (age-restricted playback): upstream companion from
-# vendor/invidious-companion plus companion-signed-in.patch, which keeps the Google sign-in across
-# restarts and shares the pending google.com/device code with the YouTube backend (shown in
-# Settings). The anonymous companion stays on the upstream image.
+# vendor/invidious-companion plus companion-videoplayback.patch (see companion.Dockerfile) and
+# companion-signed-in.patch, which keeps the Google sign-in across restarts and shares the pending
+# google.com/device code with the YouTube backend (shown in Settings).
 FROM denoland/deno:bin-2.9.8 AS deno-bin
 
 FROM debian:13-slim AS builder
@@ -11,8 +11,8 @@ WORKDIR /app
 COPY vendor/invidious-companion/deno.jsonc vendor/invidious-companion/deno.lock ./
 COPY vendor/invidious-companion/src ./src
 COPY vendor/invidious-companion/config ./config
-COPY docker/companion-signed-in.patch /tmp/
-RUN patch -p1 < /tmp/companion-signed-in.patch
+COPY docker/companion-videoplayback.patch docker/companion-signed-in.patch /tmp/
+RUN patch -p1 < /tmp/companion-videoplayback.patch && patch -p1 < /tmp/companion-signed-in.patch
 RUN mkdir -p /var/tmp/youtubei.js && deno compile \
     --include ./src/lib/helpers/youtubePlayerReq.ts --include ./src/lib/helpers/getFetchClient.ts \
     --output invidious_companion \
