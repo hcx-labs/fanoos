@@ -8,7 +8,7 @@ import { Hono } from "hono";
 import { config } from "./config.ts";
 import { sign, verifySignature } from "./crypto.ts";
 import { fail, type ServiceEnv } from "../../kit/src/service.ts";
-import { signedInReady, signedInUrl } from "./signed-in.ts";
+import { signedInAvailable, signedInUrl } from "./signed-in.ts";
 import { thumbnailFallbacks } from "./image-fallbacks.ts";
 import { companionCaptionPath, fetchCaptionVtt, validCaptionSelection, type CaptionSelection } from "./captions.ts";
 
@@ -59,7 +59,7 @@ export const mediaRoutes = new Hono<ServiceEnv>();
 
 mediaRoutes.get("/captions", async (c) => {
   const selection = captionTarget(c.req.query("p"), c.req.query("s"));
-  const base = selection.instance === "s" ? (signedInReady() ? signedInUrl : "") : config.companion.url;
+  const base = selection.instance === "s" ? ((await signedInAvailable()) ? signedInUrl : "") : config.companion.url;
   if (!base) throw fail(403, "Caption instance unavailable.");
   try {
     const text = await fetchCaptionVtt(`${base}${companionCaptionPath(selection, config.companion.secret)}`, c.req.raw.signal,
@@ -101,7 +101,7 @@ mediaRoutes.get("/media", async (c) => {
   const { i, p, s } = c.req.query();
   if (!p || !s || (i !== "a" && i !== "s") || !verifySignature(`media:${i}:${p}`, s)) throw fail(403, "Bad signature.");
   const path = decode(p);
-  const base = i === "s" ? (signedInReady() ? signedInUrl : "") : config.companion.url;
+  const base = i === "s" ? ((await signedInAvailable()) ? signedInUrl : "") : config.companion.url;
   if (!path.startsWith("/companion/videoplayback?") || !base) throw fail(403, "Not a stream URL.");
   const url = `${base}${path}`;
   const headers: Record<string, string> = { "user-agent": "Mozilla/5.0" };

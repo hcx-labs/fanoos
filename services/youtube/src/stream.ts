@@ -18,7 +18,7 @@ import { type CompanionInstance, proxyCompanion, proxyCaption } from "./media.ts
 import { captionSubtitles, type CaptionTrack } from "./captions.ts";
 import { audioMetadata, xmlEscape } from "./audio-metadata.ts";
 import { getSettings } from "./settings.ts";
-import { signedInReady, signedInUrl } from "./signed-in.ts";
+import { signedInAvailable, signedInUrl } from "./signed-in.ts";
 
 export type Playability =
   | { ok: true; instance: CompanionInstance }
@@ -69,7 +69,7 @@ const signedInPlayability = new SharedCache<Playability>("playability-signed-in"
 /** Whether the video can be streamed (and by which instance), or why not. */
 export async function playability(id: string): Promise<Playability> {
   if (!companion.configured) return { ok: false, code: "unplayable", reason: NOT_RUNNING };
-  if (getSettings().signedInForAll && signedInReady()) {
+  if (getSettings().signedInForAll && (await signedInAvailable())) {
     const signed = await signedInPlayability.get(id, async (): Promise<Playability> => {
       const status = await playerStatus("s", id);
       return status?.status === "OK"
@@ -83,14 +83,14 @@ export async function playability(id: string): Promise<Playability> {
     if (!anon) return { ok: false, code: "unplayable", reason: NOT_RUNNING };
     if (anon.status === "OK") return { ok: true, instance: "a" };
     if (isAgeGate(anon)) {
-      const signed = signedInReady() ? await playerStatus("s", id) : null;
+      const signed = (await signedInAvailable()) ? await playerStatus("s", id) : null;
       if (signed?.status === "OK") return { ok: true, instance: "s" };
       return { ok: false, code: "age_restricted", reason: anon.reason ?? "Age-restricted." };
     }
     // No anti-bot token yet (warming up, or YouTube keeps refusing this address) and the bot check
     // itself have the same cause; with the owner's fallback on, the signed-in instance takes over.
     const noToken = /token|not ready|starting/i.test(anon.reason ?? "");
-    if ((isBotCheck(anon) || noToken) && getSettings().botCheckFallback && signedInReady()) {
+    if ((isBotCheck(anon) || noToken) && getSettings().botCheckFallback && (await signedInAvailable())) {
       const signed = await playerStatus("s", id);
       if (signed?.status === "OK") {
         return { ok: true, instance: "s" };
