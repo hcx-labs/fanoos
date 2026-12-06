@@ -11,3 +11,4 @@
 !vendor/invidious-companion/config/**
 !docker/
 !docker/companion-signed-in.patch
+!docker/companion-videoplayback.patch

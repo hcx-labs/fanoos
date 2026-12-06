@@ -5,7 +5,8 @@
  * container image it runs as its own service instead (compose.yaml), and is adopted
  * when it answers at COMPANION_SIGNED_IN_URL; its pending code is read from its volume
  * (COMPANION_SIGNED_IN_DIR, see docker/companion-signed-in.patch).
- * It is only ever asked to stream videos YouTube age-restricts (see stream.ts).
+ * It is asked to stream videos YouTube age-restricts, bot-checked ones if the owner allows,
+ * or everything when the owner turns on signed-in playback for all videos (see stream.ts).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";

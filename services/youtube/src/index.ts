@@ -483,8 +483,9 @@ v1.post("/actions/progress", (c) => c.json({ ok: true }));
 v1.get("/admin/age-restricted", async (c) => c.json(await signedInState()));
 v1.get("/admin/age-restricted/settings", (c) => c.json(getSettings()));
 v1.put("/admin/age-restricted/settings", async (c) => {
-  const body = await c.req.json<{ botCheckFallback?: unknown }>();
+  const body = await c.req.json<{ botCheckFallback?: unknown; signedInForAll?: unknown }>();
   if (typeof body.botCheckFallback === "boolean") setSetting("botCheckFallback", body.botCheckFallback);
+  if (typeof body.signedInForAll === "boolean") setSetting("signedInForAll", body.signedInForAll);
   return c.json(getSettings());
 });
 v1.post("/admin/age-restricted/start", async (c) => c.json(await startSignedIn()));

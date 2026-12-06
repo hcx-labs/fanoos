@@ -8,23 +8,26 @@ import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import type { AgeRestrictedSetup as State } from "@/lib/types";
 
+type Settings = { botCheckFallback: boolean; signedInForAll: boolean };
+
 /**
  * Server-wide signed-in playback (owner only): a second streaming service signed in to a
  * secondary Google account, used for age-restricted videos and, if the owner allows, videos
- * YouTube blocks with its bot check. Everything else keeps streaming signed out.
+ * YouTube blocks with its bot check, or every video. Otherwise everything streams signed out.
  */
 export function AgeRestrictedSetup() {
   const [state, setState] = useState<State | null>(null);
-  const [fallback, setFallback] = useState<boolean | null>(null);
+  const [settings, setSettings] = useState<Settings | null>(null);
   useEffect(() => {
-    api<{ botCheckFallback: boolean }>("/admin/b/youtube/age-restricted/settings").then((s) => setFallback(s.botCheckFallback), () => {});
+    api<Settings>("/admin/b/youtube/age-restricted/settings").then(setSettings, () => {});
   }, []);
-  const saveFallback = async (on: boolean) => {
-    setFallback(on);
+  const saveSetting = async (key: keyof Settings, on: boolean) => {
+    const before = settings;
+    setSettings((s) => s && { ...s, [key]: on });
     try {
-      setFallback((await api<{ botCheckFallback: boolean }>("/admin/b/youtube/age-restricted/settings", { method: "PUT", body: { botCheckFallback: on } })).botCheckFallback);
+      setSettings(await api<Settings>("/admin/b/youtube/age-restricted/settings", { method: "PUT", body: { [key]: on } }));
     } catch (e) {
-      setFallback(!on);
+      setSettings(before);
       toast.error("Couldn't save that", { description: (e as Error).message });
     }
   };
@@ -161,13 +164,27 @@ export function AgeRestrictedSetup() {
         </div>
       )}
 
-      {fallback !== null && (
+      {settings !== null && (
         <Label htmlFor="bot-fallback" className="hover:bg-muted/60 flex items-start gap-3 rounded-xl border p-3 font-normal">
-          <Switch id="bot-fallback" className="mt-0.5" checked={fallback} onCheckedChange={(on) => void saveFallback(on)} />
+          <Switch id="bot-fallback" className="mt-0.5" checked={settings.botCheckFallback} onCheckedChange={(on) => void saveSetting("botCheckFallback", on)} />
           <span>
             <span className="block text-sm font-medium">Also when YouTube asks to confirm you're not a bot</span>
             <span className="text-muted-foreground block text-xs">
               If YouTube distrusts this server's address, play those videos through the signed-in account too. Everything else stays signed out.
+              {!signedIn && " Needs the account above to be signed in."}
+            </span>
+          </span>
+        </Label>
+      )}
+
+      {settings !== null && (
+        <Label htmlFor="signed-in-all" className="hover:bg-muted/60 flex items-start gap-3 rounded-xl border p-3 font-normal">
+          <Switch id="signed-in-all" className="mt-0.5" checked={settings.signedInForAll} onCheckedChange={(on) => void saveSetting("signedInForAll", on)} />
+          <span>
+            <span className="block text-sm font-medium">Play every video through the signed-in account</span>
+            <span className="text-muted-foreground block text-xs">
+              For when YouTube cuts off signed-out streams partway through. Every video is played through this account (videos it can't play still stream
+              signed out), so Google sees all of it. Turn it off once signed-out playback works again.
               {!signedIn && " Needs the account above to be signed in."}
             </span>
           </span>

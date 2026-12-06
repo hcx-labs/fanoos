@@ -1,0 +1,240 @@
+diff --git a/src/lib/helpers/getFetchClient.ts b/src/lib/helpers/getFetchClient.ts
+index 21fa13a..a8ff620 100644
+--- a/src/lib/helpers/getFetchClient.ts
++++ b/src/lib/helpers/getFetchClient.ts
+@@ -8,11 +8,80 @@ type FetchInitParameterWithClient =
+     | RequestInit & { client: Deno.HttpClient };
+ type FetchReturn = ReturnType<typeof fetch>;
+ 
++/**
++ * YouTube serves the TV client (TVHTML5) full adaptive streams without a PO
++ * token when it identifies as a Samsung Tizen TV, while the TV_SIMPLY and
++ * ANDROID_VR fallbacks now need a GVS PO token: without one, googlevideo
++ * answers 403 past the first ~1 MB of audio. Same identity as yt-dlp's
++ * `tv_samsung` client and LuanRT/YouTube.js#1325.
++ */
++export const TIZEN_TV = {
++    clientVersion: "5.20260707",
++    deviceMake: "Samsung",
++    deviceModel: "UKS9800",
++    osName: "Tizen",
++    osVersion: "2.4.0",
++    userAgent:
++        "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
++};
++
++/** Rewrites a signed-out TVHTML5 player request to the Tizen TV identity. */
++async function asTizenTv(
++    input: FetchInputParameter,
++    init?: FetchInitParameterWithClient,
++): Promise<[FetchInputParameter, FetchInitParameterWithClient | undefined]> {
++    const url = input instanceof Request ? input.url : String(input);
++    if (!url.includes("/youtubei/v1/player")) return [input, init];
++    const body = init?.body !== undefined && init.body !== null
++        ? init.body
++        : input instanceof Request
++        ? await input.clone().text()
++        : null;
++    if (typeof body !== "string") return [input, init];
++    let payload;
++    try {
++        payload = JSON.parse(body);
++    } catch {
++        return [input, init];
++    }
++    const client = payload?.context?.client;
++    if (client?.clientName !== "TVHTML5") return [input, init];
++    delete client.browserName;
++    delete client.browserVersion;
++    Object.assign(client, TIZEN_TV);
++    const headers = new Headers(
++        input instanceof Request ? input.headers : undefined,
++    );
++    new Headers(init?.headers).forEach((value, key) => headers.set(key, value));
++    headers.set("user-agent", TIZEN_TV.userAgent);
++    return [url, {
++        ...(init || {}),
++        method: init?.method ?? (input instanceof Request ? input.method : "POST"),
++        headers,
++        body: JSON.stringify(payload),
++    }];
++}
++
+ export const getFetchClient = (config: Config): {
+     (
+         input: FetchInputParameter,
+         init?: FetchInitParameterWithClient,
+     ): FetchReturn;
++} => {
++    const fetchClient = getBaseFetchClient(config);
++    // Signed in (OAuth), the TV client keeps youtubei.js' own identity.
++    if (config.youtube_session.oauth_enabled) return fetchClient;
++    return async (input, init) => {
++        const [tvInput, tvInit] = await asTizenTv(input, init);
++        return fetchClient(tvInput, tvInit);
++    };
++};
++
++const getBaseFetchClient = (config: Config): {
++    (
++        input: FetchInputParameter,
++        init?: FetchInitParameterWithClient,
++    ): FetchReturn;
+ } => {
+     const proxyAddress = config.networking.proxy;
+     const ipv6Block = config.networking.ipv6_block;
+diff --git a/src/lib/helpers/youtubePlayerReq.ts b/src/lib/helpers/youtubePlayerReq.ts
+index e2272cd..7ec75e6 100644
+--- a/src/lib/helpers/youtubePlayerReq.ts
++++ b/src/lib/helpers/youtubePlayerReq.ts
+@@ -32,9 +32,12 @@ function callWatchEndpoint(
+                         ?.signature_timestamp,
+                 },
+             },
+-            serviceIntegrityDimensions: {
+-                poToken: contentPoToken,
+-            },
++            // The Tizen TV identity needs no PO token (see getFetchClient.ts).
++            ...(innertubeClientType === "TV" ? {} : {
++                serviceIntegrityDimensions: {
++                    poToken: contentPoToken,
++                },
++            }),
+             client: innertubeClientType,
+         },
+     );
+@@ -74,6 +77,8 @@ export const youtubePlayerReq = async (
+             "[WARNING] No URLs found for adaptive formats. Falling back to other YT clients.",
+         );
+         const innertubeClientsTypeFallback = [
++            // First: streams fully without a PO token (see getFetchClient.ts).
++            "TV",
+             "TV_SIMPLY",
+             "ANDROID_VR",
+             "MWEB",
+diff --git a/src/lib/jobs/potoken.ts b/src/lib/jobs/potoken.ts
+index 8d8fa7d..11c2007 100644
+--- a/src/lib/jobs/potoken.ts
++++ b/src/lib/jobs/potoken.ts
+@@ -210,11 +210,18 @@ async function checkToken({
+                     continue;
+                 }
+ 
++                // A one-byte GET, not a HEAD (refused on the TV clients'
++                // formats), taken past the first megabyte: googlevideo serves
++                // the start of a stream even when it rejects the PO token.
++                const clen = Number(validFormat.content_length ?? 0);
++                const offset = Math.max(0, Math.min(clen - 1, 2_000_000));
+                 const result = await fetchImpl(validFormat?.url, {
+-                    method: "HEAD",
++                    method: "GET",
++                    headers: { range: `bytes=${offset}-${offset}` },
+                 });
++                await result.body?.cancel();
+ 
+-                if (result.status !== 200) {
++                if (result.status !== 200 && result.status !== 206) {
+                     console.log(
+                         `[WARN] Got status ${result.status} for video ${video.id}, trying next video`,
+                     );
+diff --git a/src/routes/videoPlaybackProxy.ts b/src/routes/videoPlaybackProxy.ts
+index 115d576..43a8307 100644
+--- a/src/routes/videoPlaybackProxy.ts
++++ b/src/routes/videoPlaybackProxy.ts
+@@ -16,7 +16,7 @@ if (Deno.env.get("GET_FETCH_CLIENT_LOCATION")) {
+         ) as string;
+     }
+ }
+-const { getFetchClient } = await import(getFetchClientLocation);
++const { getFetchClient, TIZEN_TV } = await import(getFetchClientLocation);
+ 
+ const videoPlaybackProxy = new Hono();
+ 
+@@ -100,6 +100,9 @@ videoPlaybackProxy.get("/", async (c) => {
+     } else if (client == "IOS") {
+         headersToSend["user-agent"] =
+             "com.google.ios.youtube/19.32.8 (iPhone14,5; U; CPU iOS 17_6 like Mac OS X;)";
++    } else if (client == "TVHTML5" && !config.youtube_session.oauth_enabled) {
++        // Streams of the Tizen TV identity (see getFetchClient.ts).
++        headersToSend["user-agent"] = TIZEN_TV.userAgent;
+     } else {
+         headersToSend["user-agent"] =
+             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+@@ -134,6 +137,20 @@ videoPlaybackProxy.get("/", async (c) => {
+             headers: { "access-control-allow-origin": "*" },
+         });
+ 
++    // The size of the requested range, or the rest of the file from
++    // firstByte (needs clen): what a HEAD of the URL used to report.
++    const expectedContentLength = (): number | undefined => {
++        const start = Number(firstByte || "0");
++        if (lastByte) {
++            const clen = Number(queryParams.get("clen"));
++            const end = clen ? Math.min(Number(lastByte), clen - 1) : Number(lastByte);
++            return end - start + 1;
++        }
++        const clen = queryParams.get("clen");
++        if (!clen) return undefined;
++        return Number(clen) - start;
++    };
++
+     let headResponse: Response | undefined;
+     let location = `https://${host}/videoplayback?${queryParams.toString()}`;
+ 
+@@ -143,16 +160,48 @@ videoPlaybackProxy.get("/", async (c) => {
+     for (let i = 0; i < 5; i++) {
+         const httpClient = newHttpClient();
+         let googlevideoResponse: Response;
++        // A one-byte GET, not a HEAD: googlevideo refuses HEAD on the TV
++        // clients' adaptive formats, and once it has refused a URL it refuses
++        // every later request to it too. Its headers then describe the whole
++        // range, as the HEAD's did. Without clen the size is unknown, so
++        // those (rare) URLs still get the HEAD.
++        const contentLength = expectedContentLength();
+         try {
+-            googlevideoResponse = await fetchClient(location, {
+-                method: "HEAD",
+-                headers: headersToSend,
+-                redirect: "manual",
+-                client: httpClient,
+-            });
++            if (contentLength === undefined) {
++                googlevideoResponse = await fetchClient(location, {
++                    method: "HEAD",
++                    headers: headersToSend,
++                    redirect: "manual",
++                    client: httpClient,
++                });
++            } else {
++                const probeUrl = new URL(location);
++                const probeStart = firstByte || "0";
++                probeUrl.searchParams.set(
++                    "range",
++                    `${probeStart}-${probeStart}`,
++                );
++                const probe = await fetchClient(probeUrl, {
++                    method: "GET",
++                    headers: headersToSend,
++                    redirect: "manual",
++                    client: httpClient,
++                });
++                await probe.body?.cancel();
++                const headers = new Headers(probe.headers);
++                headers.set("content-length", String(contentLength));
++                headers.set("accept-ranges", "bytes");
++                headers.delete("content-range");
++                const ok = probe.status == 200 || probe.status == 206;
++                googlevideoResponse = new Response(null, {
++                    status: ok ? 200 : probe.status,
++                    statusText: ok ? "OK" : probe.statusText,
++                    headers,
++                });
++            }
+         } catch (err) {
+-            console.error("[ERROR] googlevideo HEAD request failed:", err);
+-            return upstreamError(502, "googlevideo HEAD request failed");
++            console.error("[ERROR] googlevideo probe request failed:", err);
++            return upstreamError(502, "googlevideo probe request failed");
+         } finally {
+             httpClient.close();
+         }
