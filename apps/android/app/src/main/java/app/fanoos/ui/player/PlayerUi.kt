@@ -162,7 +162,7 @@ fun VideoPlayer(
         // The thumbnail flies in from the list and holds the frame until video arrives.
         val posterAlpha by animateFloatAsState(if (firstFrame) 0f else 1f, tween(450), label = "poster")
         if (posterAlpha > 0f) {
-            AsyncImage(poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().sharedArtwork(sharedKey, if (fullscreen) 0 else 0).graphicsLayer { alpha = posterAlpha })
+            AsyncImage(poster, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().sharedArtwork(sharedKey, 0, onExit = false).graphicsLayer { alpha = posterAlpha })
         }
         if (minimal) return@Box
 

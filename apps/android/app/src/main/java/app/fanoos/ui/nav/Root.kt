@@ -1,6 +1,11 @@
 package app.fanoos.ui.nav
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.animateDp
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -60,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -202,11 +208,14 @@ private val exit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTr
         else -> fadeOut(tween(220)) + scaleOut(tween(300), targetScale = 0.97f)
     }
 }
+// Back follows the gesture (predictive back): the leaving screen shrinks and drifts toward the side
+// being swiped from, then fades; the one behind settles in from slightly smaller.
 private val popEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
-    fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.97f)
+    fadeIn(tween(200)) + scaleIn(tween(300), initialScale = 0.95f)
 }
 private val popExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
-    if (initialState.isWatch()) toMini else fadeOut(tween(200)) + slideOutVertically(tween(300)) { it / 14 }
+    if (initialState.isWatch()) toMini
+    else scaleOut(tween(300), targetScale = 0.9f) + slideOutHorizontally(tween(300)) { it / 8 } + fadeOut(tween(150, delayMillis = 150))
 }
 
 @Composable
@@ -328,6 +337,12 @@ private fun PlaybackInBackground(model: WatchModel?) {
 
 @Composable
 private fun Scoped(scope: AnimatedVisibilityScope, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalNavScope provides scope) { Box(Modifier.fillMaxSize()) { content() } }
+    // Each screen is an opaque card: during a back gesture the one leaving covers the one behind
+    // (screens draw on the window background otherwise, and both would show at once). Its corners
+    // round as it shrinks away, like the system's own back animation.
+    val corner by scope.transition.animateDp(label = "corner") { if (it == EnterExitState.Visible) 0.dp else 28.dp }
+    CompositionLocalProvider(LocalNavScope provides scope) {
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(corner)).background(MaterialTheme.colorScheme.background)) { content() }
+    }
 }
 

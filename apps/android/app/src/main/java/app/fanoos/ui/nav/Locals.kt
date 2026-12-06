@@ -1,6 +1,7 @@
 package app.fanoos.ui.nav
 
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.spring
@@ -43,12 +44,15 @@ private val artworkBounds = BoundsTransform { _: Rect, _: Rect -> spring(damping
 
 /**
  * Artwork that flies between screens: a thumbnail in a list becomes the player's poster.
- * `key` names the same artwork on both sides ("art/<origin>/<item key>").
+ * `key` names the same artwork on both sides ("art/<origin>/<item key>"). With `onExit` off, it only
+ * flies in: leaving the screen, it goes with the screen instead.
  */
 @Composable
-fun Modifier.sharedArtwork(key: String, corner: Int = 14): Modifier {
+fun Modifier.sharedArtwork(key: String, corner: Int = 14, onExit: Boolean = true): Modifier {
     val shared = LocalSharedScope.current ?: return this
     val scope = LocalNavScope.current ?: return this
+    // Leaving without flying back: the artwork stays with its screen (the player shrinks into the mini player).
+    if (!onExit && scope.transition.targetState == EnterExitState.PostExit) return this
     return with(shared) {
         this@sharedArtwork.sharedElement(
             sharedContentState = rememberSharedContentState(key),
