@@ -3,8 +3,9 @@
  *
  * The anonymous instance (`npm run companion`) streams every video signed out and
  * keeps YouTube's anti-bot (PO) tokens fresh. An optional signed-in instance
- * (`npm run companion:signed-in`) is asked only when YouTube age-restricts a video,
- * so ordinary viewing is never tied to a Google account.
+ * (`npm run companion:signed-in`) is asked only when YouTube age-restricts a video
+ * (or bot-checks it, if the owner allows), so ordinary viewing isn't tied to a Google
+ * account, unless the owner turns on signed-in playback for everything.
  *
  * Both listen on 127.0.0.1. This backend asks them for playability and DASH
  * manifests and rewrites every segment URL to its signed /public/media proxy, so
@@ -59,9 +60,24 @@ const playabilityCache = new SharedCache<Playability>("playability", {
   keep: (p) => (p.ok ? p.instance === "a" : p.code === "unplayable"),
 });
 
+/** With signed-in playback for everything on: videos the signed-in instance streams. */
+const signedInPlayability = new SharedCache<Playability>("playability-signed-in", {
+  staleSeconds: 3600,
+  keep: (p) => p.ok,
+});
+
 /** Whether the video can be streamed (and by which instance), or why not. */
-export function playability(id: string): Promise<Playability> {
-  if (!companion.configured) return Promise.resolve({ ok: false, code: "unplayable", reason: NOT_RUNNING });
+export async function playability(id: string): Promise<Playability> {
+  if (!companion.configured) return { ok: false, code: "unplayable", reason: NOT_RUNNING };
+  if (getSettings().signedInForAll && signedInReady()) {
+    const signed = await signedInPlayability.get(id, async (): Promise<Playability> => {
+      const status = await playerStatus("s", id);
+      return status?.status === "OK"
+        ? { ok: true, instance: "s" }
+        : { ok: false, code: "unplayable", reason: status?.reason ?? "Not playable signed in." };
+    });
+    if (signed.ok) return signed;
+  }
   return playabilityCache.get(id, async () => {
     const anon = await playerStatus("a", id);
     if (!anon) return { ok: false, code: "unplayable", reason: NOT_RUNNING };
@@ -158,10 +174,11 @@ const codecFamily = (codecs: string) => (/^av01/.test(codecs) ? "av1" : /^vp0?9/
  * per container and codec (H.264, VP9, AV1; AAC, Opus), so the player can pick the
  * codec the device decodes best. YouTube's 1440p and 4K are VP9/AV1 only.
  */
-export function dashManifest(id: string, base: string): Promise<string> {
-  return manifests.get(`${base}|${id}`, async () => {
-    const play = await playability(id);
-    if (!play.ok) throw new Error(play.reason);
+export async function dashManifest(id: string, base: string): Promise<string> {
+  const play = await playability(id);
+  if (!play.ok) throw new Error(play.reason);
+  // Keyed by instance too: switching signed-in playback on or off must not reuse the other's URLs.
+  return manifests.get(`${base}|${play.instance}|${id}`, async () => {
     const formats = ((await playerResponse(play.instance, id)).streamingData?.adaptiveFormats ?? []).filter(
       (f) => f.url && f.initRange && f.indexRange,
     );
