@@ -45,7 +45,6 @@ import {
 } from "./google.ts";
 import { channelAbout, channelContinuation, channelPage, comments, replies, search, videoDetail, yt } from "./innertube.ts";
 import { mediaRoutes, proxyImage } from "./media.ts";
-import { getSettings, setSetting } from "./settings.ts";
 import { resumeSignedIn, signedInState, signOutSignedIn, startSignedIn } from "./signed-in.ts";
 import { downloadPlan, dashManifest, playability, subtitles } from "./stream.ts";
 
@@ -70,7 +69,7 @@ const info = (): BackendInfo => ({
   linkHosts: ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtube-nocookie.com", "youtube-nocookie.com"],
   urls: { video: "https://www.youtube.com/watch?v={id}", channel: "https://www.youtube.com/channel/{id}" },
   private: true,
-  admin: ["age-restricted"],
+  admin: ["signed-in"],
 });
 
 const service = createService(config, info);
@@ -226,7 +225,7 @@ v1.get("/calendar", async (c) => c.json(await upstream("your calendar", () => ca
 v1.get("/continue", (c) => c.json([]));
 
 /** Bump when the manifest or its segment-URL format changes. */
-const MANIFEST_VERSION = 4;
+const MANIFEST_VERSION = 5;
 
 // Old detail entries used a guessed hq720 URL instead of YouTube's full-size artwork.
 const details = new SharedCache<Omit<VideoDetail, "stream">>("video-thumbnails-v2");
@@ -271,7 +270,7 @@ v1.get("/videos/:id", async (c) => {
       ? { unavailable: { code: "live", reason: "Live streams can't be played here yet." } }
       : play.ok
         ? // The version bypasses manifests browsers cached under an older stream-URL scheme.
-          { dash: `/public/videos/${id}/manifest.mpd?v=${MANIFEST_VERSION}`, subtitles: await subtitles(id, play.instance) }
+          { dash: `/public/videos/${id}/manifest.mpd?v=${MANIFEST_VERSION}`, subtitles: await subtitles(id) }
         : { unavailable: { code: play.code, reason: play.reason } },
   };
   return c.json(body);
@@ -478,22 +477,15 @@ v1.post("/actions/comments", async (c) => {
 v1.post("/actions/progress", (c) => c.json({ ok: true }));
 
 // ---------------------------------------------------------------------------
-// Owner settings: signed-in playback for age-restricted videos
+// Owner settings: the Google account every video streams through
 
-v1.get("/admin/age-restricted", async (c) => c.json(await signedInState()));
-v1.get("/admin/age-restricted/settings", (c) => c.json(getSettings()));
-v1.put("/admin/age-restricted/settings", async (c) => {
-  const body = await c.req.json<{ botCheckFallback?: unknown; signedInForAll?: unknown }>();
-  if (typeof body.botCheckFallback === "boolean") setSetting("botCheckFallback", body.botCheckFallback);
-  if (typeof body.signedInForAll === "boolean") setSetting("signedInForAll", body.signedInForAll);
-  return c.json(getSettings());
-});
-v1.post("/admin/age-restricted/start", async (c) => c.json(await startSignedIn()));
-v1.post("/admin/age-restricted/sign-out", async (c) => {
+v1.get("/admin/signed-in", async (c) => c.json(await signedInState()));
+v1.post("/admin/signed-in/start", async (c) => c.json(await startSignedIn()));
+v1.post("/admin/signed-in/sign-out", async (c) => {
   signOutSignedIn();
   return c.json(await signedInState());
 });
 
-// Bring back signed-in playback for age-restricted videos if it was set up before.
+// Start the streaming companion again if it was signed in before.
 resumeSignedIn();
 service.start();

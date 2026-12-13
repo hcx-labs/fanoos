@@ -2,7 +2,6 @@
 #   cp compose.env.example .env   # fill it in
 #   docker compose up -d          # then open PUBLIC_URL
 # Only core is published; backends, the streaming companion and Redis stay on the internal network.
-# Resolving through Control D (ctrld) instead: see compose.ctrld.yaml.
 name: fanoos
 
 x-backend: &backend
@@ -40,18 +39,16 @@ services:
       YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
       # Optional: send this backend's own YouTube requests (video pages, search, channels) through an
       # HTTP proxy, when YouTube serves this server stripped-down pages (no view counts or
-      # descriptions). Node 24 picks these up; the companions use COMPANION_PROXY.
+      # descriptions). Node 24 picks these up; the companion uses COMPANION_PROXY.
       NODE_USE_ENV_PROXY: ${YOUTUBE_PROXY:+1}
       HTTPS_PROXY: ${YOUTUBE_PROXY:-}
       HTTP_PROXY: ${YOUTUBE_PROXY:-}
-      NO_PROXY: companion,companion-signed-in,redis,localhost,127.0.0.1
+      NO_PROXY: companion,redis,localhost,127.0.0.1
       COMPANION_URL: http://companion:8282
-      # Optional signed-in instance for age-restricted videos (profile "age-restricted" below).
-      COMPANION_SIGNED_IN_URL: http://companion-signed-in:8282
-      # Its volume, read-only: where it leaves the google.com/device code that Settings shows.
-      COMPANION_SIGNED_IN_DIR: /companion-signed-in
+      # The companion's volume, read-only: where it leaves the google.com/device code that Settings shows.
+      COMPANION_DIR: /companion
       COMPANION_SECRET: ${COMPANION_SECRET:?set COMPANION_SECRET (16 characters) in .env}
-    volumes: [youtube-data:/data, companion-signed-in-session:/companion-signed-in:ro]
+    volumes: [youtube-data:/data, companion-signed-in-session:/companion:ro]
     depends_on: [redis, companion]
 
   crunchyroll:
@@ -71,29 +68,17 @@ services:
       PLEX_OWNED_ONLY: ${PLEX_OWNED_ONLY:-0}
     volumes: [plex-data:/data]
 
-  # Generates YouTube's anti-bot tokens and streams media for the YouTube backend. Upstream
-  # Invidious companion with a videoplayback fix (docker/companion.Dockerfile).
+  # Streams every YouTube video for the YouTube backend, signed in to a Google account. Sign in
+  # with the code shown in Settings → Signed-in playback (also in its log); YouTube doesn't play
+  # until then. Use a secondary Google account. Invidious companion with a videoplayback fix,
+  # patched to keep the sign-in across restarts (docker/companion.Dockerfile). The volume keeps its
+  # old name so an existing sign-in carries over.
   companion:
     image: ghcr.io/hcx-labs/fanoos-companion:${FANOOS_VERSION:-latest}
     restart: unless-stopped
     environment:
       SERVER_SECRET_KEY: ${COMPANION_SECRET:?set COMPANION_SECRET (16 characters) in .env}
-      HOST: 0.0.0.0
-      PORT: "8282"
       # Optional: send YouTube traffic through an HTTP proxy.
-      PROXY: ${COMPANION_PROXY:-}
-
-  # Optional: a signed-in companion, used only for age-restricted videos. Start it with
-  #   docker compose --profile age-restricted up -d companion-signed-in
-  # then sign in with the code shown in Settings → Signed-in playback (also in its log). Use a
-  # secondary Google account. This companion is patched to keep the sign-in across restarts
-  # (docker/companion-signed-in.Dockerfile), in the companion-signed-in-session volume.
-  companion-signed-in:
-    image: ghcr.io/hcx-labs/fanoos-companion-signed-in:${FANOOS_VERSION:-latest}
-    profiles: [age-restricted]
-    restart: unless-stopped
-    environment:
-      SERVER_SECRET_KEY: ${COMPANION_SECRET:?set COMPANION_SECRET (16 characters) in .env}
       PROXY: ${COMPANION_PROXY:-}
     volumes: [companion-signed-in-session:/var/tmp/youtubei.js]
 

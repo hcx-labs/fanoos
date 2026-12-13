@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
-# Runs Invidious companion (vendor/invidious-companion), the streaming service.
+# Runs Invidious companion (vendor/invidious-companion), the streaming service, signed in to a
+# Google account. The YouTube backend starts it itself once you sign in from Settings → Signed-in
+# playback, and again on boot when a sign-in is saved; run it by hand only to watch its log.
 #
-#   scripts/companion.sh             anonymous instance: streams every video, signed out
-#   scripts/companion.sh signed-in   signed-in instance: used only for age-restricted videos
-#
-# Both listen on 127.0.0.1 only; the YouTube backend (services/youtube) talks to them and proxies
+# It listens on 127.0.0.1 only; the YouTube backend (services/youtube) talks to it and proxies
 # media to browsers. Settings come from services/youtube/.env (COMPANION_*).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-mode="${1:-anonymous}"
 
 if [ ! -f vendor/invidious-companion/deno.jsonc ]; then
   git submodule update --init vendor/invidious-companion
@@ -24,28 +22,20 @@ set +a
 export SERVER_SECRET_KEY="$COMPANION_SECRET"
 export HOST="127.0.0.1"
 
-# Each instance keeps its YouTube session in its own folder, so a sign-in never leaks
-# into the anonymous instance.
-cache="${COMPANION_CACHE_ROOT:-$root/services/youtube/data}/companion-$mode"
+# The Google session is kept here across restarts (the folder name predates the anonymous
+# instance's removal; keeping it keeps existing sign-ins).
+cache="${COMPANION_CACHE_ROOT:-$root/services/youtube/data}/companion-signed-in"
 mkdir -p "$cache"
 export CACHE_DIRECTORY="$cache"
 
-case "$mode" in
-  anonymous)
-    export PORT="${COMPANION_PORT:-8282}"
-    ;;
-  signed-in)
-    export PORT="${COMPANION_SIGNED_IN_PORT:-8283}"
-    if [ -n "${COMPANION_COOKIES:-}" ]; then
-      export YOUTUBE_SESSION_COOKIES="$COMPANION_COOKIES"
-    else
-      # Device sign-in: the log prints a google.com/device code on first start;
-      # credentials are then cached in $cache.
-      export YOUTUBE_SESSION_OAUTH_ENABLED=true
-    fi
-    ;;
-  *) echo "usage: $0 [anonymous|signed-in]" >&2; exit 2 ;;
-esac
+export PORT="${COMPANION_PORT:-8282}"
+if [ -n "${COMPANION_COOKIES:-}" ]; then
+  export YOUTUBE_SESSION_COOKIES="$COMPANION_COOKIES"
+else
+  # Device sign-in: the log prints a google.com/device code on first start;
+  # credentials are then cached in $cache.
+  export YOUTUBE_SESSION_OAUTH_ENABLED=true
+fi
 
 cd vendor/invidious-companion
 exec deno run \

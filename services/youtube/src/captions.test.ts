@@ -5,7 +5,7 @@ import { captionSubtitles, companionCaptionPath, fetchCaptionVtt, validCaptionSe
 import { audioMetadata, xmlEscape } from "./audio-metadata.ts";
 
 const now = Date.now();
-const selection = { video: "abcdefghijk", label: "English & test", instance: "s" as const, expires: now + 3600_000 };
+const selection = { video: "abcdefghijk", label: "English & test", expires: now + 3600_000 };
 
 test("manual and ASR keep a real locale and distinct IDs, with explicit generated label", () => {
   const result = captionSubtitles([
@@ -29,9 +29,9 @@ test("invalid locales and ambiguous companion labels aren't advertised", () => {
   assert.deepEqual(captionSubtitles([], () => ""), []);
 });
 
-test("caption selectors restrict video, instance and lifetime", () => {
+test("caption selectors restrict video, label and lifetime", () => {
   assert.equal(validCaptionSelection(selection, now), true);
-  for (const patch of [{ video: "../admin" }, { instance: "https://evil.test" }, { expires: now }, { expires: now + 7 * 3600_000 }, { label: "" }]) {
+  for (const patch of [{ video: "../admin" }, { expires: now }, { expires: now + 7 * 3600_000 }, { label: "" }]) {
     assert.equal(validCaptionSelection({ ...selection, ...patch }, now), false);
   }
 });

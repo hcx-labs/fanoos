@@ -35,8 +35,8 @@ export type Profile = {
   owner: boolean;
 };
 
-/** Signed-in playback for age-restricted videos (server-wide, owner only). */
-export type AgeRestrictedSetup =
+/** The Google account every YouTube video streams through (server-wide, owner only). */
+export type SignedInSetup =
   | { status: "off" }
   | { status: "starting" }
   /** `external`: shown by the instance in its own container (Docker), which signs in on its own once approved. */
@@ -238,7 +238,8 @@ export type Stream = {
   /** Set when the video can't be played here, with the reason. */
   /** `starting`: the service is warming up (e.g. after a restart); worth retrying in a few seconds. */
   /** `bot_check`: YouTube wants this server to sign in ("confirm you're not a bot"). */
-  unavailable?: { code: "age_restricted" | "live" | "unplayable" | "starting" | "bot_check"; reason: string };
+  /** `sign_in_required`: the service streams only through an account the owner hasn't signed in yet. */
+  unavailable?: { code: "age_restricted" | "live" | "unplayable" | "starting" | "bot_check" | "sign_in_required"; reason: string };
 };
 
 export type VideoDetail = { video: Video; channel: Channel; next: Video[]; stream: Stream };

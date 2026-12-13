@@ -7,7 +7,7 @@ export type CaptionTrack = {
   vssId?: string;
   name?: { simpleText?: string; runs?: { text: string }[] };
 };
-export type CaptionSelection = { video: string; label: string; instance: "a" | "s"; expires: number };
+export type CaptionSelection = { video: string; label: string; expires: number };
 
 /** The proxy accepts selectors, never caller-supplied upstream URLs or paths. */
 export function validCaptionSelection(value: unknown, now = Date.now()): value is CaptionSelection {
@@ -15,7 +15,6 @@ export function validCaptionSelection(value: unknown, now = Date.now()): value i
   const v = value as CaptionSelection;
   return typeof v.video === "string" && /^[\w-]{11}$/.test(v.video)
     && typeof v.label === "string" && v.label.length > 0 && v.label.length <= 1000
-    && (v.instance === "a" || v.instance === "s")
     && Number.isSafeInteger(v.expires) && v.expires > now && v.expires <= now + 6 * 3600_000;
 }
 

@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from "react-router";
 import { Ban, ChartColumn, Eye, Fingerprint, Gauge, ShieldCheck, Sparkles, Trash2, Tv, Volume2, FastForward } from "lucide-react";
 import { toast } from "sonner";
 import { AccountsManager } from "@/components/accounts/accounts-manager";
-import { AgeRestrictedSetup } from "@/components/age-restricted-setup";
+import { SignedInPlayback } from "@/components/signed-in-playback";
 import { ChannelAvatar } from "@/components/channel-avatar";
 import { brand } from "@/lib/brand";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ const sections = [
   { id: "appearance", label: "Appearance" },
   { id: "privacy", label: "Privacy" },
   { id: "segments", label: "Sponsor skipping" },
-  { id: "age-restricted", label: "Signed-in playback", ownerOnly: true },
+  { id: "signed-in", label: "Signed-in playback", ownerOnly: true },
   { id: "playback", label: "Playback" },
   { id: "feed", label: "Feed & titles" },
   { id: "shortcuts", label: "Shortcuts" },
@@ -212,11 +212,11 @@ export function SettingsPage() {
 
         {profile?.owner && (
           <Group
-            id="age-restricted"
+            id="signed-in"
             title="Signed-in playback"
-            description="A secondary Google account the server uses only for videos YouTube won't stream signed out. Server-wide, shown only to the server's owner."
+            description="The Google account every YouTube video streams through. Server-wide, shown only to the server's owner."
           >
-            <AgeRestrictedSetup />
+            <SignedInPlayback />
           </Group>
         )}
 

@@ -6,7 +6,6 @@ dist
 *.sqlite-*
 apps/server/data/
 services/*/data/
-ctrld/*.toml
 
 apps/desktop/offline-dist/
 
