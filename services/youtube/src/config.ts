@@ -16,16 +16,11 @@ export const config = {
   },
   /** YouTube Data API key for public lookups (video stats, categories); saves linked accounts' quota. */
   youtubeApiKey: env.YOUTUBE_API_KEY ?? "",
-  /** Invidious companion: generates YouTube's anti-bot tokens and streams video. */
+  /** Invidious companion, signed in to a Google account: streams every video. */
   companion: {
-    url: (env.COMPANION_URL ?? "").replace(/\/$/, ""),
-    /** Optional signed-in instance, used only for videos YouTube age-restricts. */
-    signedInUrl: (env.COMPANION_SIGNED_IN_URL ?? "").replace(/\/$/, ""),
-    /** That instance's volume, read-only (Docker): where it leaves the google.com/device code to enter. */
-    signedInDir: env.COMPANION_SIGNED_IN_DIR ?? "",
+    url: (env.COMPANION_URL || "http://127.0.0.1:8282").replace(/\/$/, ""),
+    /** Its volume, read-only (Docker): where it leaves the google.com/device code to enter. */
+    dir: env.COMPANION_DIR ?? "",
     secret: env.COMPANION_SECRET ?? "",
-    get configured() {
-      return Boolean(this.url && this.secret);
-    },
   },
 };

@@ -878,13 +878,14 @@ export function Player({ video, stream: inputStream, startAt, next, nextHref, th
                       age_restricted: `Age-restricted on ${service}`,
                       starting: "Getting ready to stream",
                       bot_check: `${service} wants this server to sign in`,
+                      sign_in_required: `${service} isn't set up on this server yet`,
                       live: "Live streams aren't supported yet",
                       unplayable: "This video can't be played here",
                     }[stream.unavailable?.code ?? "unplayable"]}
               </p>
               <p className="text-sm text-white/70">
                 {failure ??
-                  (stream.unavailable?.code === "age_restricted"
+                  (stream.unavailable?.code === "age_restricted" && !owner
                     ? `${service} only streams this video to signed-in, age-verified accounts, so it has to be watched on ${service}.`
                     : (stream.unavailable?.reason ?? `${service} didn't offer a stream for this video.`))}
               </p>
@@ -895,8 +896,8 @@ export function Player({ video, stream: inputStream, startAt, next, nextHref, th
                 </p>
               )}
               <div className="flex flex-wrap justify-center gap-2">
-                {!failure && (stream.unavailable?.code === "age_restricted" || stream.unavailable?.code === "bot_check") && owner && (
-                  <Link to="/settings#age-restricted" className="bg-brand text-brand-foreground rounded-lg px-3 py-1.5 text-sm font-medium hover:opacity-90">
+                {!failure && stream.unavailable?.code === "sign_in_required" && owner && (
+                  <Link to="/settings#signed-in" className="bg-brand text-brand-foreground rounded-lg px-3 py-1.5 text-sm font-medium hover:opacity-90">
                     Set up signed-in playback
                   </Link>
                 )}

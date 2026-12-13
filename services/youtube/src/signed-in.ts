@@ -1,31 +1,30 @@
 /*
- * The signed-in streaming companion, managed from the app (Settings → Age-restricted
- * videos). This backend starts it as a child process, reads Google's device sign-in code
- * from its output for the UI, and restarts it on boot when a session is saved. In a
- * container image it runs as its own service instead (compose.yaml), and is adopted
- * when it answers at COMPANION_SIGNED_IN_URL; its pending code is read from its volume
- * (COMPANION_SIGNED_IN_DIR, see docker/companion-signed-in.patch).
- * It is asked to stream videos YouTube age-restricts, bot-checked ones if the owner allows,
- * or everything when the owner turns on signed-in playback for all videos (see stream.ts).
+ * The streaming companion, signed in to a Google account and managed from the app (Settings →
+ * Signed-in playback). Every video streams through it; until it's signed in, YouTube doesn't play.
+ * This backend starts it as a child process, reads Google's device sign-in code from its output
+ * for the UI, and restarts it on boot when a session is saved. In a container image it runs as
+ * its own service instead (compose.yaml), and is adopted when it answers at COMPANION_URL; its
+ * pending code is read from its volume (COMPANION_DIR, see docker/companion-signed-in.patch).
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { AgeRestrictedSetup } from "@tube/shared";
+import type { SignedInSetup } from "@tube/shared";
 import { config } from "./config.ts";
 
-export type SignedInState = AgeRestrictedSetup;
+export type SignedInState = SignedInSetup;
 
 const repoRoot = resolve(import.meta.dirname, "../../..");
 const script = join(repoRoot, "scripts/companion.sh");
+// Named from when an anonymous instance ran beside it; kept so existing sign-ins carry over.
 const cacheDir = join(config.dataDir, "companion-signed-in");
-const port = Number(new URL(config.companion.signedInUrl || "http://127.0.0.1:8283").port || 8283);
+const port = Number(new URL(config.companion.url).port || 8282);
 
 /** No companion script here (a container image): the signed-in instance runs as its own service. */
 const external = !existsSync(script);
 
-/** Where the signed-in instance listens: one this backend starts locally, or another container (Docker). */
-export const signedInUrl = config.companion.signedInUrl || `http://127.0.0.1:${port}`;
+/** Where the companion listens: one this backend starts locally, or another container (Docker). */
+export const signedInUrl = config.companion.url;
 
 let state: SignedInState = { status: "off" };
 let child: ChildProcess | null = null;
@@ -57,9 +56,9 @@ async function healthy() {
 
 /** The code the instance in another container is waiting for, if any (it removes it once signed in). */
 function pendingCode(): { url: string; code: string } | null {
-  if (!config.companion.signedInDir) return null;
+  if (!config.companion.dir) return null;
   try {
-    const p = JSON.parse(readFileSync(join(config.companion.signedInDir, "oauth-pending.json"), "utf8")) as { url: string; code: string; expiresAt: number };
+    const p = JSON.parse(readFileSync(join(config.companion.dir, "oauth-pending.json"), "utf8")) as { url: string; code: string; expiresAt: number };
     return p.expiresAt > Date.now() ? { url: p.url, code: p.code } : null;
   } catch {
     return null;
@@ -87,9 +86,9 @@ export async function startSignedIn(): Promise<SignedInState> {
   if (await healthy()) return (state = { status: "ready" });
 
   state = { status: "starting" };
-  const proc = spawn("bash", [script, "signed-in"], {
+  const proc = spawn("bash", [script], {
     cwd: repoRoot,
-    env: { ...process.env, COMPANION_CACHE_ROOT: config.dataDir, COMPANION_SIGNED_IN_PORT: String(port) },
+    env: { ...process.env, COMPANION_CACHE_ROOT: config.dataDir, COMPANION_PORT: String(port) },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child = proc;

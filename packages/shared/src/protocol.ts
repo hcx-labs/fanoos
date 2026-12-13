@@ -115,7 +115,7 @@ export type BackendInfo = {
   urls: { video: string; channel: string };
   /** Whether watching is anonymous to the service (true), or tied to a linked account (false). */
   private: boolean;
-  /** Owner-only settings panels the backend offers under /v1/admin (e.g. "age-restricted"). */
+  /** Owner-only settings panels the backend offers under /v1/admin (e.g. "signed-in"). */
   admin?: string[];
 };
 

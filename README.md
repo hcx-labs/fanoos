@@ -50,7 +50,7 @@ cp services/plex/.env.example services/plex/.env               # Plex servers an
 npm run dev
 ```
 
-`npm run dev` starts Redis (:6379), the streaming companion (:8282), the YouTube backend (:8788), the Crunchyroll backend (:8789), the Plex backend (:8790), Fanoos core (:8787) and the web app (:5180). Open **http://localhost:5180** (not 127.0.0.1: passkeys need a hostname) and create an account. The first account is the server's owner.
+`npm run dev` starts Redis (:6379), the YouTube backend (:8788), the Crunchyroll backend (:8789), the Plex backend (:8790), Fanoos core (:8787) and the web app (:5180). Open **http://localhost:5180** (not 127.0.0.1: passkeys need a hostname) and create an account. The first account is the server's owner. YouTube plays only once the owner signs in a Google account in Settings → Signed-in playback; the YouTube backend then starts the streaming companion (:8282) itself.
 
 Needs Node 24+, [Deno](https://deno.com) (`brew install deno`) for the streaming companion, and Redis (`brew install redis`).
 
@@ -88,29 +88,20 @@ cd apps/android && ./gradlew :app:installDebug
 
 ## Docker
 
-The release workflow builds four application images for `linux/amd64` and `linux/arm64`: `ghcr.io/hcx-labs/fanoos-core` (which also serves the web app), `fanoos-youtube`, `fanoos-crunchyroll` and `fanoos-plex`, plus `fanoos-companion` (the streaming companion: upstream Invidious companion with a playback fix, see `docker/companion.Dockerfile`) and `fanoos-companion-signed-in` for optional signed-in YouTube playback. To run the application services with the streaming companion and Redis:
+The release workflow builds four application images for `linux/amd64` and `linux/arm64`: `ghcr.io/hcx-labs/fanoos-core` (which also serves the web app), `fanoos-youtube`, `fanoos-crunchyroll` and `fanoos-plex`, plus `fanoos-companion` (the streaming companion: upstream Invidious companion with a playback fix that keeps a Google sign-in, see `docker/companion.Dockerfile`). To run the application services with the streaming companion and Redis:
 
 ```sh
 cp compose.env.example .env   # fill in BACKEND_TOKEN, COMPANION_SECRET, Google OAuth…
 docker compose up -d
 ```
 
-**Blocked by YouTube?** On many VPS and data-centre addresses, YouTube refuses the companion's anti-bot token: videos never start, and `docker compose logs companion` shows "Failed to validate PO token". Resolve through [Control D](https://controld.com) instead: [`compose.ctrld.yaml`](compose.ctrld.yaml) adds a `ctrld` container at a fixed address, and every service uses it as its DNS server. In your Control D profile, redirect YouTube's domains (youtube.com, googlevideo.com, ytimg.com, ggpht.com, googleapis.com) to a proxy location, then:
+Then open `PUBLIC_URL` (default http://localhost:8787) and, as the owner, sign in a secondary Google account in Settings → Signed-in playback with the google.com/device code shown there. Every YouTube video streams through that account; until it's signed in, YouTube doesn't play. The sign-in is kept across restarts in the `companion-signed-in-session` volume.
 
-```sh
-cp ctrld/ctrld.toml.example ctrld/ctrld.toml   # put your resolver ID in it
-docker compose down                            # once: the network gets a fixed subnet
-echo 'COMPOSE_FILE=compose.yaml:compose.ctrld.yaml' >> .env
-docker compose up -d
-```
-
-To use a different DNS setup per backend (say, Crunchyroll through another Control D profile), add a second ctrld instance with its own config and address and point only that backend at it; `compose.ctrld.yaml` shows how. HTTP proxies work too: `COMPANION_PROXY` for the companions, `YOUTUBE_PROXY` for the backend's own requests. See Invidious' [notes on blocked IPs](https://docs.invidious.io/youtube-errors-explained/) for more.
-
-Then open `PUBLIC_URL` (default http://localhost:8787). Only core is published on a port; everything else stays on the internal network. Data lives in the `core-data`, `youtube-data`, `crunchyroll-data` and `plex-data` volumes. Signed-in playback for age-restricted videos (optional, owner only) runs as its own container: `docker compose --profile age-restricted up -d companion-signed-in`, then sign in with the google.com/device code shown in Settings → Signed-in playback. The sign-in is kept across restarts in the `companion-signed-in-session` volume.
+Only core is published on a port; everything else stays on the internal network. Data lives in the `core-data`, `youtube-data`, `crunchyroll-data` and `plex-data` volumes. If YouTube still refuses this server's address, send its traffic through HTTP proxies: `COMPANION_PROXY` for the companion, `YOUTUBE_PROXY` for the backend's own requests. See Invidious' [notes on blocked IPs](https://docs.invidious.io/youtube-errors-explained/).
 
 ### Releases
 
-Actions → **Release** → Run workflow, and pick **patch**, **minor** or **major**. The workflow bumps the version in every package, commits and tags it, builds and pushes the application and signed-in companion images, and publishes a GitHub release listing them. Desktop installers are built separately.
+Actions → **Release** → Run workflow, and pick **patch**, **minor** or **major**. The workflow bumps the version in every package, commits and tags it, builds and pushes the application and companion images, and publishes a GitHub release listing them. Desktop installers are built separately.
 
 ## Layout
 
@@ -134,9 +125,9 @@ JSON over HTTP under `/v1`, authenticated with `BACKEND_TOKEN`: `info` (name, fe
 - **Linking:** Google OAuth with PKCE, scope `youtube.readonly`, plus `youtube.force-ssl` only if you allow actions. Refresh tokens are encrypted (AES-256-GCM); unlinking revokes access at Google.
 - **Feed:** each account's subscription list from the Data API (refreshed every 6 hours); new videos from each channel's public RSS feed (no quota), falling back to the channel's videos tab when RSS fails. Shorts are dropped; durations, views and categories come from one batched Data API call per 50 videos.
 - **Everything else:** video pages, comments, channels and search through YouTube.js, signed out. SponsorBlock, Return YouTube Dislike and DeArrow (queried by hash prefix).
-- **Playback:** [Invidious companion](https://github.com/iv-org/invidious-companion) generates YouTube's anti-bot tokens and streams media; the backend builds a multi-codec DASH manifest (H.264, VP9, AV1) and the player picks what the device decodes in hardware. `COMPANION_SECRET` must be exactly 16 characters.
+- **Playback:** [Invidious companion](https://github.com/iv-org/invidious-companion), signed in to a secondary Google account the owner links in Settings → Signed-in playback, generates YouTube's anti-bot tokens and streams media. Every video plays through that account; YouTube doesn't play until it's signed in. The backend builds a multi-codec DASH manifest (H.264, VP9, AV1) and the player picks what the device decodes in hardware. `COMPANION_SECRET` must be exactly 16 characters.
 - **Privacy:** every thumbnail, avatar and segment goes through signed proxy URLs. The browser never contacts Google.
-- **Age-restricted videos (optional, owner only):** Settings → Age-restricted starts a second, signed-in companion used only for those videos. Use a secondary Google account.
+- **Age-restricted videos:** play when the signed-in account is 18+ and age-verified.
 
 ### Google OAuth setup
 

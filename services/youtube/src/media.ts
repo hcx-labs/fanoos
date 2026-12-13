@@ -8,7 +8,6 @@ import { Hono } from "hono";
 import { config } from "./config.ts";
 import { sign, verifySignature } from "./crypto.ts";
 import { fail, type ServiceEnv } from "../../kit/src/service.ts";
-import { signedInAvailable, signedInUrl } from "./signed-in.ts";
 import { thumbnailFallbacks } from "./image-fallbacks.ts";
 import { companionCaptionPath, fetchCaptionVtt, validCaptionSelection, type CaptionSelection } from "./captions.ts";
 
@@ -25,13 +24,10 @@ export function proxyImage(url: string | undefined): string {
   return `/public/img?u=${u}&s=${sign(`img:${u}`)}`;
 }
 
-/** Which companion a stream comes from: anonymous ("a") or signed-in ("s"). */
-export type CompanionInstance = "a" | "s";
-
 /** URL (under the browser-facing base) that streams a companion /videoplayback path through this backend. */
-export function proxyCompanion(path: string, base: string, instance: CompanionInstance): string {
+export function proxyCompanion(path: string, base: string): string {
   const p = encode(path);
-  return `${base}/public/media?i=${instance}&p=${p}&s=${sign(`media:${instance}:${p}`)}`;
+  return `${base}/public/media?p=${p}&s=${sign(`media:${p}`)}`;
 }
 
 function target(kind: "img", u: string | undefined, s: string | undefined, hosts: RegExp): URL {
@@ -41,8 +37,8 @@ function target(kind: "img", u: string | undefined, s: string | undefined, hosts
   return url;
 }
 
-export function proxyCaption(video: string, label: string, instance: CompanionInstance): string {
-  const selection: CaptionSelection = { video, label, instance, expires: Date.now() + 6 * 3600_000 };
+export function proxyCaption(video: string, label: string): string {
+  const selection: CaptionSelection = { video, label, expires: Date.now() + 6 * 3600_000 };
   const p = encode(JSON.stringify(selection));
   return `/public/captions?p=${p}&s=${sign(`captions:${p}`)}`;
 }
@@ -59,10 +55,8 @@ export const mediaRoutes = new Hono<ServiceEnv>();
 
 mediaRoutes.get("/captions", async (c) => {
   const selection = captionTarget(c.req.query("p"), c.req.query("s"));
-  const base = selection.instance === "s" ? ((await signedInAvailable()) ? signedInUrl : "") : config.companion.url;
-  if (!base) throw fail(403, "Caption instance unavailable.");
   try {
-    const text = await fetchCaptionVtt(`${base}${companionCaptionPath(selection, config.companion.secret)}`, c.req.raw.signal,
+    const text = await fetchCaptionVtt(`${config.companion.url}${companionCaptionPath(selection, config.companion.secret)}`, c.req.raw.signal,
       { authorization: `Bearer ${config.companion.secret}` });
     return c.body(text, 200, { "content-type": "text/vtt; charset=utf-8", "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
   } catch { throw fail(502, "Captions unavailable."); }
@@ -98,12 +92,11 @@ mediaRoutes.get("/img", async (c) => {
 });
 
 mediaRoutes.get("/media", async (c) => {
-  const { i, p, s } = c.req.query();
-  if (!p || !s || (i !== "a" && i !== "s") || !verifySignature(`media:${i}:${p}`, s)) throw fail(403, "Bad signature.");
+  const { p, s } = c.req.query();
+  if (!p || !s || !verifySignature(`media:${p}`, s)) throw fail(403, "Bad signature.");
   const path = decode(p);
-  const base = i === "s" ? ((await signedInAvailable()) ? signedInUrl : "") : config.companion.url;
-  if (!path.startsWith("/companion/videoplayback?") || !base) throw fail(403, "Not a stream URL.");
-  const url = `${base}${path}`;
+  if (!path.startsWith("/companion/videoplayback?")) throw fail(403, "Not a stream URL.");
+  const url = `${config.companion.url}${path}`;
   const headers: Record<string, string> = { "user-agent": "Mozilla/5.0" };
   const range = c.req.header("range");
   if (range) headers.range = range;
