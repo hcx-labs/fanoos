@@ -158,7 +158,7 @@ index 8d8fa7d..b8b20ee 100644
                          `[WARN] Got status ${result.status} for video ${video.id}, trying next video`,
                      );
 diff --git a/src/routes/videoPlaybackProxy.ts b/src/routes/videoPlaybackProxy.ts
-index 115d576..43a8307 100644
+index 115d576..41adf5d 100644
 --- a/src/routes/videoPlaybackProxy.ts
 +++ b/src/routes/videoPlaybackProxy.ts
 @@ -16,7 +16,7 @@ if (Deno.env.get("GET_FETCH_CLIENT_LOCATION")) {
@@ -180,7 +180,7 @@ index 115d576..43a8307 100644
      } else {
          headersToSend["user-agent"] =
              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
-@@ -134,6 +137,20 @@ videoPlaybackProxy.get("/", async (c) => {
+@@ -134,25 +137,87 @@ videoPlaybackProxy.get("/", async (c) => {
              headers: { "access-control-allow-origin": "*" },
          });
  
@@ -201,8 +201,27 @@ index 115d576..43a8307 100644
      let headResponse: Response | undefined;
      let location = `https://${host}/videoplayback?${queryParams.toString()}`;
  
-@@ -143,16 +160,48 @@ videoPlaybackProxy.get("/", async (c) => {
-     for (let i = 0; i < 5; i++) {
++    // When the size is known (a bounded range, or clen), skip the probe: it
++    // cost every segment request one more round trip on a fresh connection
++    // before the first byte. The first chunk's POST below checks the URL
++    // instead, before the response head is sent, and supplies the headers
++    // the probe used to (content type, expiry).
++    const knownLength = expectedContentLength();
++    if (knownLength !== undefined) {
++        headResponse = new Response(null, {
++            status: 200,
++            headers: {
++                "content-length": String(knownLength),
++                "accept-ranges": "bytes",
++            },
++        });
++    }
++
+     // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-p2-semantics-17#section-7.3
+     // A maximum of 5 redirections is defined in the note of the section 7.3
+     // of this RFC, that's why `i < 5`
+-    for (let i = 0; i < 5; i++) {
++    for (let i = 0; i < 5 && headResponse === undefined; i++) {
          const httpClient = newHttpClient();
          let googlevideoResponse: Response;
 +        // A one-byte GET, not a HEAD: googlevideo refuses HEAD on the TV
@@ -258,3 +277,60 @@ index 115d576..43a8307 100644
          } finally {
              httpClient.close();
          }
+@@ -204,8 +269,11 @@ videoPlaybackProxy.get("/", async (c) => {
+             });
+             if (postResponse.status !== 200 || !postResponse.body) {
+                 await postResponse.body?.cancel();
+-                throw new Error(
+-                    `Non-200 response from google servers: ${postResponse.status}`,
++                throw Object.assign(
++                    new Error(
++                        `Non-200 response from google servers: ${postResponse.status}`,
++                    ),
++                    { status: postResponse.status },
+                 );
+             }
+             // A 200 only means the headers arrived. Wait for the first body
+@@ -240,7 +308,7 @@ videoPlaybackProxy.get("/", async (c) => {
+                     return reader.cancel(reason);
+                 },
+             });
+-            return { body, httpClient };
++            return { body, httpClient, headers: postResponse.headers };
+         } catch (err) {
+             httpClient.close();
+             throw err;
+@@ -297,9 +365,19 @@ videoPlaybackProxy.get("/", async (c) => {
+             firstChunk = await fetchChunk(...chunkRanges[0]);
+         } catch (err) {
+             console.error("[ERROR] googlevideo POST request failed:", err);
+-            return upstreamError(502, "googlevideo POST request failed");
++            // Without the probe, a refused URL shows up here: keep its 403
++            // (expired or bound to another address) as the probe did.
++            const status = (err as { status?: number }).status === 403
++                ? 403
++                : 502;
++            return upstreamError(status, "googlevideo POST request failed");
+         }
+     }
++    // Headers the skipped probe would have supplied.
++    const probeHeaders = headResponse.headers;
++    const upstreamHeaders = firstChunk?.headers;
++    const headerOf = (name: string) =>
++        probeHeaders.get(name) || upstreamHeaders?.get(name) || "";
+ 
+     (async () => {
+         if (firstChunk) await pipeChunk(firstChunk);
+@@ -322,9 +400,9 @@ videoPlaybackProxy.get("/", async (c) => {
+         "content-length": headResponse.headers.get("content-length") || "",
+         "access-control-allow-origin": "*",
+         "accept-ranges": headResponse.headers.get("accept-ranges") || "",
+-        "content-type": headResponse.headers.get("content-type") || "",
+-        "expires": headResponse.headers.get("expires") || "",
+-        "last-modified": headResponse.headers.get("last-modified") || "",
++        "content-type": headerOf("content-type"),
++        "expires": headerOf("expires"),
++        "last-modified": headerOf("last-modified"),
+     };
+ 
+     if (title) {
